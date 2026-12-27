@@ -13,7 +13,7 @@ Turn a [Meta MHR](https://github.com/facebookresearch/MHR) performance, a single
 Start on CPU with Python 3.10 or newer. The clone includes the [transfer networks](docs/transfer.md#checkpoints) and [fitting weights](checkpoints/fitting/).
 
 ```bash
-git clone https://github.com/EdenCoder/mhr-to-gnm-body.git
+git clone https://github.com/dollhouseai/mhr-to-gnm-body.git
 cd mhr-to-gnm-body
 python -m pip install -r requirements.txt
 python -m examples.check_weights

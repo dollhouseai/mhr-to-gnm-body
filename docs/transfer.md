@@ -129,7 +129,7 @@ The original GPU run reported about 5 ms for identity and a batch of 121 poses. 
 
 ## Checkpoints
 
-These files are included in [the repository](../checkpoints/) and the [v1.0.0 release](https://github.com/EdenCoder/mhr-to-gnm-body/releases/tag/v1.0.0). The [photo and stereo weights](../checkpoints/fitting/) are a separate bundle.
+These files are included in [the repository](../checkpoints/) and the [v1.0.0 release](https://github.com/dollhouseai/mhr-to-gnm-body/releases/tag/v1.0.0). The [photo and stereo weights](../checkpoints/fitting/) are a separate bundle.
 
 | File | Contents |
 | --- | --- |
@@ -142,7 +142,7 @@ These files are included in [the repository](../checkpoints/) and the [v1.0.0 re
 
 ```bash
 mkdir -p checkpoints
-base="https://github.com/EdenCoder/mhr-to-gnm-body/releases/download/v1.0.0"
+base="https://github.com/dollhouseai/mhr-to-gnm-body/releases/download/v1.0.0"
 for file in mhr_gnm_correspondence.npz mhr2gnm_identity.pt mhr2gnm_pose.pt
 do
   curl -fL "$base/$file" -o "checkpoints/$file"
