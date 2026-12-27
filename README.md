@@ -15,7 +15,7 @@ The original **v1.0.0 MHR transfer** uses synthetic MHR/GNM bodies and poses and
 
 [![Three pairs of body detections and fitted GNM meshes](examples/fits.png)](examples/README.md)
 
-The [trained fitting weights](checkpoints/fitting) are included in the repository. Add `--trained` to the [photo](examples/README.md#trained-photo-fitting) or [stereo](examples/README.md#trained-stereo-fitting) example to use them. The default geometric solver remains available.
+The [trained fitting weights](checkpoints/fitting) are included in the repository. Add `--trained` to the [photo](examples/README.md#trained-photo-fitting) or [stereo](examples/README.md#trained-stereo-fitting) example to use them. For RGB input, the [GNM crop encoder](src/fitting/trained/vision.py) reuses ViTPose++ Large detections and predicts features directly from the selected person. It runs offline without a SAM checkpoint, DINOv3 source tree or precomputed tokens. You still supply the GNM rig, ViTPose++ Large and RTMW. The default geometric solver remains available.
 
 Check the weights and try the CPU demonstrations without downloading external assets.
 
@@ -131,7 +131,7 @@ Evaluated purely **zero-shot** (no test-time optimization, `delta_v_canon = 0`):
 
 ## Pretrained Checkpoints
 
-For direct photo and stereo fitting, use the [14 SafeTensors files and checksums](checkpoints/fitting/) from this checkout.
+For direct photo and stereo fitting, use the [15 SafeTensors files and checksums](checkpoints/fitting/) from this checkout.
 
 The three original MHR transfer checkpoints are included directly in [`checkpoints/`](checkpoints/) and also attached to GitHub Release **[`v1.0.0`](https://github.com/EdenCoder/mhr-to-gnm-body/releases/tag/v1.0.0)**:
 

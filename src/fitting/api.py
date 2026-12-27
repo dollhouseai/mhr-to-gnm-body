@@ -206,13 +206,16 @@ class GNMFitter:
         head = self._measure_head(rgb, whole)
         return self.fit_photo(body_points(whole), size, box, whole=whole, mask=mask, head=head, **kwargs)
 
+    def _head_tracker(self):
+        if self._tracker is None:
+            self._tracker = HeadTracker(self.head_assets)
+        return self._tracker
+
     def _measure_head(self, rgb, whole):
         size = rgb.shape[1::-1]
         head = None
         if self.head_assets is not None:
-            if self._tracker is None:
-                self._tracker = HeadTracker(self.head_assets)
-            head = self._tracker.measure(rgb, split_whole(whole)[1], intrinsics(size))
+            head = self._head_tracker().measure(rgb, split_whole(whole)[1], intrinsics(size))
             if head is None:
                 # Missing views have zero confidence and still export a neutral expression.
                 head = {key: value[0, 0] for key, value in stack([None], views=1).items()}

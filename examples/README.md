@@ -11,7 +11,7 @@ python -m examples.triangulate
 python -m unittest discover -s tests -v
 ```
 
-The [weight check](check_weights.py) verifies every [fitting checkpoint](../checkpoints/fitting/) and runs both networks with synthetic measurements and placeholder image features. It requires no body rig, RGB detector or downloads beyond the base packages.
+The [weight check](check_weights.py) verifies every [fitting checkpoint](../checkpoints/fitting/) and runs the crop encoder, photo ensembles and stereo models with synthetic measurements. It requires no body rig, RGB detector or downloads beyond the base packages.
 
 The [ankle example](ankles.py) computes the rotation of the foot relative to its own shin. An ordinary high kick stays unchanged. An exaggerated 164° local yaw is limited to about 21°. The limits are rig constraints. An individual’s range of motion may differ.
 
@@ -47,23 +47,16 @@ To refine an existing MHR transfer, add `--transfer outputs/gnm_body_output.npz 
 
 ### Trained photo fitting
 
-Add `--trained` to initialize pose, depth and identity from the included ensembles. This mode accepts a person box and works independently of the `--transfer` option. Keep the same GNM Body V4 and RTMW assets as above. The RGB path also needs these local files.
-
-| Argument | Expected input |
-| --- | --- |
-| `--vitpose` | [ViTPose++ Large](https://huggingface.co/usyd-community/vitpose-plus-large) Transformers directory with processor, configuration and weights |
-| `--backbone` | [SAM 3D Body DINOv3](https://huggingface.co/facebook/sam-3d-body-dinov3) `model.ckpt` containing the trained DINOv3-H+ encoder |
-| `--dinov3-source` | Trusted local [DINOv3 source tree](https://github.com/facebookresearch/dinov3) containing `hubconf.py` |
-
-The adapter uses the frozen image encoder from the SAM checkpoint. The GNM networks estimate the body directly. The SAM pose decoder is unused. No assets are downloaded at inference time. The RGB example was tested with Python 3.12, PyTorch 2.13, torchvision 0.28, Transformers 5.16.1 and ONNX Runtime 1.23.2.
+Add `--trained` to estimate pose, depth and identity from a person box. This option uses the bundled GNM crop encoder. It runs offline without a SAM checkpoint, DINOv3 source code or cached feature files. Keep the GNM Body V4 and RTMW assets above and supply a local [ViTPose++ Large](https://huggingface.co/usyd-community/vitpose-plus-large) Transformers directory including its processor, configuration and weights.
 
 ```bash
 python -m pip install onnxruntime torchvision transformers
 python -m examples.fit_image photo.jpg --trained --box 90 75 130 330 \
     --detector assets/whole.onnx --mask foreground.png \
-    --vitpose assets/vitpose-plus-large --backbone assets/sam-3d-body/model.ckpt \
-    --dinov3-source assets/dinov3 --output outputs/trained_photo.npz
+    --vitpose assets/vitpose-plus-large --output outputs/trained_photo.npz
 ```
+
+The encoder combines a small RGB crop with the predicted joints and features from layers 12, 18 and 24 of the same ViTPose++ pass. It learned from cached SAM features and optical motion capture during [training](../checkpoints/fitting/#training-sources-and-use). For comparison only, add `--backbone assets/sam-3d-body/model.ckpt --dinov3-source assets/dinov3` to use the original [SAM 3D Body DINOv3](https://huggingface.co/facebook/sam-3d-body-dinov3) backbone with trusted local [DINOv3 code](https://github.com/facebookresearch/dinov3). Neither path runs the SAM pose decoder. The RGB example was tested with Python 3.12, PyTorch 2.13, torchvision 0.28, Transformers 5.16.1 and ONNX Runtime 1.23.2.
 
 For repeated photos, reuse the encoder and fitter. The optional `whole`, `mask` and `head` arguments also work with cached features.
 
@@ -75,15 +68,14 @@ from src.fitting.trained import ImageEncoder, TrainedFitter
 
 rgb = np.array(Image.open("photo.jpg").convert("RGB"))
 box = [90, 75, 130, 330]
-encoder = ImageEncoder("assets/vitpose-plus-large", "assets/sam-3d-body/model.ckpt",
-                       dinov3_source="assets/dinov3")
+encoder = ImageEncoder("assets/vitpose-plus-large")
 detector = WholeBody("assets/whole.onnx")
 fitter = TrainedFitter("assets/gnm_body_v4_static.npz")
 measurements = encoder(rgb, box)
 result = fitter.fit_photo(**measurements, whole=detector(rgb, box), mesh=True)
 ```
 
-`measurements` holds the 12 ViTPose joint detections `points`, a pooled 1024-element `feature` vector, 13 DINOv3 `tokens` of width 1280, `size` and `box`. To measure expression directly from RGB, configure `head_assets` on the fitter and use `fitter.from_image(rgb, box, detector, encoder=encoder, mesh=True)`.
+`measurements` holds the 12 ViTPose joint detections `points`, a pooled 1024-element `feature` vector, 13 image `tokens` of width 1280, `size` and `box`. To measure expression directly from RGB, configure `head_assets` on the fitter and use `fitter.from_image(rgb, box, detector, encoder=encoder, mesh=True)`.
 
 ### Use your own measurements
 
@@ -144,20 +136,16 @@ Use `GNMFitter.fit_stereo(..., heads=observations)` to supply native head measur
 python -m examples.fit_stereo track.npz --trained --layout mads19 --output outputs/trained_stereo.npz
 ```
 
-For this mode, supply the same `whole`, `size`, `boxes` and camera arrays as above. The foreground `masks` and ViTPose `points` are required. Add `feature` with shape `(12, 2, 1024)` and `tokens` with shape `(12, 2, 13, 1280)`. The model estimates its own rotations and identity. You can build these three extra observation arrays using the same encoder as in the photo example.
+For a clip with RGB frames, store `rgb` as uint8 with shape `(12, 2, H, W, 3)` together with `boxes`, `masks`, `R`, `T`, `K` and `D` in the archive. The CLI measures the person in each view and estimates pose and identity. Use `--vitpose` and `--detector` as for photos. Add `--head-assets` to measure expressions. In Python, reuse the detector, encoder and fitter from the photo example.
 
 ```python
-# images[t][c] is an RGB uint8 frame. boxes[t, c] is its person box.
-observations = [encoder(images[t][c], boxes[t,c]) for t in range(12) for c in range(2)]
-features = {}
-for key in ("points", "feature", "tokens"):
-    values = np.stack([obs[key] for obs in observations])
-    features[key] = values.reshape(12, 2, *values.shape[1:])
-np.savez_compressed("track.npz", whole=whole, size=size, boxes=boxes, masks=masks,
-                    R=R, T=T, K=K, D=D, **features)
+result = fitter.from_stereo(rgb, boxes, R, T, K, D, masks=masks,
+                            detector=detector, encoder=encoder, mesh=True)
 ```
 
-The layout selects the learned marker convention. Use `mads15` for the MADS martial arts setup or `mads19` for dance and sports. Both return the same 12 anatomical joints. The default uses all training participants. For the REHAB24-6 cross-person comparison, select the [matching evaluation fold](../checkpoints/fitting/#choosing-a-checkpoint) with `TrainedFitter(exclude=participant)` and pass `layout="mads19"` to `fit_stereo`. Use the Python API to supply optional `heads` as in the geometric solver.
+For cached input, omit `rgb`. Supply `whole`, `size` and `points` from the table in addition to the boxes, masks and camera arrays. Add `feature` with shape `(12, 2, 1024)` and `tokens` with shape `(12, 2, 13, 1280)` from the photo encoder. The Python API also accepts precomputed `heads` via `fit_stereo`.
+
+The layout selects the learned marker convention. Use `mads15` for the MADS martial arts setup or `mads19` for dance and sports. Both return the same 12 anatomical joints. For REHAB24-6, `TrainedFitter(exclude=participant)` selects a [motion filter fold](../checkpoints/fitting/#choosing-a-checkpoint). A cross-person evaluation also needs image features from an encoder that excluded that participant. The bundled encoder uses all nine training participants.
 
 ## Read the outputs
 
@@ -190,6 +178,14 @@ The photo check used an existing 256-box COCO val2017 subset with one fixed pers
 
 For a separate stereo check, we used cameras 17 and 18 on nine REHAB24-6 participants, one synchronized 12-frame window each. The fitter used whole-body landmarks, foreground masks and native head observations. Camera calibration came from correspondences outside the scored windows. Across 108 frames the mean Euclidean error on 12 joints was **58.5 mm** in world coordinates and **64.8 mm** after subtracting each pose's hip midpoint. No rotation or scale alignment was applied. This small sample includes one difficult table push-up. It does not establish a general ranking against other trackers.
 
-On the same 32 review photos, the trained pipeline reached **93.16%** PCK. In the nine stereo windows, the participant-excluded models averaged **60.49 mm** world error and **59.21 mm** hip-relative error. The learned path improved relative pose here, while the geometric solver had lower average world error. These development results use cached image features, masks and optional head measurements. The stereo numbers apply to the evaluation folds, and the all-participant weights include those training subjects.
+We also compared the two trained RGB paths with the downstream GNM networks held fixed. The new encoder received additional optical supervision. Each stereo test excluded the subject from both the motion filter and the new encoder. The reported stereo results use those research folds, while the bundled encoder and default motion filter include all training subjects.
+
+| Development check | Original SAM backbone | GNM crop encoder |
+| --- | ---: | ---: |
+| 32 review photos, PCK at 5% | 93.16% | 92.90% |
+| 108 stereo frames, world error | 60.49 mm | 61.27 mm |
+| 108 stereo frames, hip-relative error | 59.21 mm | 59.92 mm |
+
+An independent-camera test with fixed boxes and no masks or temporal fitting gave 89.26 mm and 68.85 mm hip-relative error respectively on 1,008 REHAB24-6 images. On 1,440 MADS development images the same change increased error from 123.73 mm to 127.45 mm. These comparisons isolate changes to GNM image features and training. They do not evaluate the complete SAM tracker.
 
 Cropped torsos, crossed legs, self-occlusion and poor person masks remain difficult. Shin-relative ankle limits constrain the exported angles. Feet can still miss the floor or point the wrong way in depth.

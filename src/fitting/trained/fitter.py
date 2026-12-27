@@ -81,7 +81,7 @@ class TrainedFitter:
 
     @torch.enable_grad()
     def fit_photo(self, points, size, box, *, feature, tokens, whole=None, mask=None, head=None, mesh=False):
-        """Fit a single set of unbatched ViTPose++ and DINOv3 features."""
+        """Fit a single set of unbatched image features from ImageEncoder."""
         values = [np.asarray(v) for v in (points, feature, size, box, tokens)]
         if whole is not None:
             whole = checked("whole", whole, (133, 3))
@@ -94,6 +94,50 @@ class TrainedFitter:
         whole = detector(rgb, box)
         head = self.native._measure_head(rgb, whole)
         return self.fit_photo(**encoder(rgb, box), whole=whole, head=head, mask=mask, mesh=mesh)
+
+    def from_stereo(
+        self, rgb, boxes, R, T, K, D, *, masks, detector, encoder, layout="mads19", mesh=False, batch_size=4
+    ):
+        """Fit one person from synchronized RGB, boxes and masks, in frame-first order."""
+        rgb = np.asarray(rgb)
+        if rgb.ndim != 5 or rgb.shape[:2] != (12, 2) or rgb.shape[-1] != 3 or rgb.dtype != np.uint8:
+            raise ValueError("Expected RGB uint8 frames (12, 2, H, W, 3)")
+        if masks.shape != rgb.shape[:-1] or masks.dtype != np.uint8:
+            raise ValueError("Expected a matching uint8 mask for every frame and camera")
+        if batch_size < 1:
+            raise ValueError("Expected a positive batch size")
+        boxes = checked("boxes", boxes, (12, 2, 4))
+        frames = rgb.reshape(24, *rgb.shape[2:])
+        regions = boxes.reshape(24, 4)
+        values = [
+            encoder.batch(frames[i : i + batch_size], regions[i : i + batch_size])
+            for i in range(0, 24, batch_size)
+        ]
+        tracks = {}
+        for key in ("points", "feature", "tokens"):
+            v = np.concatenate([x[key] for x in values])
+            tracks[key] = v.reshape(12, 2, *v.shape[1:])
+        whole = np.stack([detector(im, box) for im, box in zip(frames, regions, strict=True)]).reshape(
+            12, 2, 133, 3
+        )
+        heads = None
+        if self.native.head_assets is not None:
+            _, face = split_whole(whole)
+            heads = self.native._head_tracker().track(rgb.swapaxes(0, 1), face.swapaxes(0, 1), K)
+        return self.fit_stereo(
+            whole,
+            rgb.shape[2:4][::-1],
+            boxes,
+            R,
+            T,
+            K,
+            D,
+            masks=masks,
+            heads=heads,
+            layout=layout,
+            mesh=mesh,
+            **tracks,
+        )
 
     def _load_stereo(self):
         if self.motion is None:

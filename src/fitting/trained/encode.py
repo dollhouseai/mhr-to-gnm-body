@@ -1,4 +1,4 @@
-"""Adapters for local ViTPose++ and DINOv3-H+ encoders. No automatic model downloads."""
+"""Image measurements with the native crop encoder or an explicitly supplied reference backbone."""
 
 from pathlib import Path
 
@@ -7,32 +7,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-
-class Encoder:
-    def __init__(self, weights, device="cpu"):
-        from transformers import VitPoseForPoseEstimation, VitPoseImageProcessor
-
-        self.model = (
-            VitPoseForPoseEstimation.from_pretrained(weights, local_files_only=True).eval().to(device)
-        )
-        self.processor = VitPoseImageProcessor.from_pretrained(weights, local_files_only=True)
-        self.device = device
-        self.model.backbone.register_forward_hook(self._pool)
-
-    def _pool(self, module, inp, out):
-        self.embedding = out.feature_maps[-1].mean(1)
-
-    @torch.inference_mode()
-    def extract(self, images, xywh):
-        boxes = [[list(map(float, box))] for box in xywh]
-        inputs = self.processor(images=images, boxes=boxes, return_tensors="pt").to(self.device)
-        expert = torch.zeros(len(images), device=self.device, dtype=torch.long)
-        result = self.model(**inputs, dataset_index=expert)
-        people = self.processor.post_process_pose_estimation(result, boxes=boxes)
-        points = torch.stack(
-            [torch.cat([d[0]["keypoints"], d[0]["scores"][:, None]], -1)[5:] for d in people]
-        )
-        return points.cpu().numpy(), self.embedding.float().cpu().numpy()
+from .vision import CropEncoder, Encoder, PoseCrops
+from .weights import DEFAULT_WEIGHTS
 
 
 class BodyTokens:
@@ -83,16 +59,23 @@ class BodyTokens:
 
 
 class ImageEncoder:
-    """Extract the same ViTPose++ vector and thirteen DINOv3 tokens used in training."""
+    """Use our crop encoder by default. An explicit backbone selects the original DINOv3 path."""
 
-    def __init__(self, vitpose, backbone, *, dinov3_source=None, device="cpu"):
-        self.pose = Encoder(vitpose, device)
-        self.tokens = BodyTokens(backbone, device, hub=dinov3_source, cpu_float32=True)
+    def __init__(self, vitpose, backbone=None, *, dinov3_source=None, device="cpu", weights=DEFAULT_WEIGHTS):
+        if backbone is None:
+            if dinov3_source is not None:
+                raise ValueError("dinov3_source requires a backbone checkpoint")
+            self.tokens = CropEncoder.from_weights(weights, device)
+            self.pose = PoseCrops(vitpose, device)
+        else:
+            self.pose = Encoder(vitpose, device)
+            self.tokens = BodyTokens(backbone, device, hub=dinov3_source, cpu_float32=True)
 
     def __call__(self, rgb, box):
         values = self.batch([rgb], [box])
         return {k: v[0] for k, v in values.items()}
 
+    @torch.inference_mode()
     def batch(self, images, boxes):
         boxes = np.asarray(boxes, dtype=np.float32)
         if (
@@ -104,6 +87,10 @@ class ImageEncoder:
             raise ValueError("Expected one xywh person box per image")
         if any(im.dtype != np.uint8 or im.ndim != 3 or im.shape[-1] != 3 for im in images):
             raise ValueError("Expected RGB uint8 images")
+        if isinstance(self.tokens, CropEncoder):
+            data, cues = self.pose.observe(images, boxes)
+            data["tokens"] = self.tokens(**cues).half().cpu().numpy()
+            return data
         points, feature = self.pose.extract(images, boxes)
         return dict(
             points=points,

@@ -3,8 +3,9 @@
 import torch
 
 from examples.triangulate import measurements
-from src.fitting.trained import DEFAULT_WEIGHTS, MotionModel, PhotoModel
+from src.fitting.trained import DEFAULT_WEIGHTS, CropEncoder, MotionModel, PhotoModel
 from src.fitting.trained.calibration import Calibration
+from src.fitting.trained.vision import pose_grid
 
 
 def inputs():
@@ -12,26 +13,32 @@ def inputs():
     points = torch.cat((torch.Tensor(uv), torch.Tensor(scores)[..., None]), -1)
     box = torch.tensor([60.0, 50.0, 520.0, 410.0]).expand(24, -1)
     # Dummy features test the network interfaces. They carry no image information.
-    photo = dict(
-        points=points.flatten(0, 1),
-        feature=torch.zeros(24, 1024),
-        size=torch.Tensor(size).flatten(0, 1),
-        box=box,
-        tokens=torch.zeros(24, 13, 1280),
-    )
+    photo = {
+        "points": points.flatten(0, 1),
+        "feature": torch.zeros(24, 1024),
+        "size": torch.Tensor(size).flatten(0, 1),
+        "box": box,
+        "tokens": torch.zeros(24, 13, 1280),
+    }
     return photo, prior, (R, T, K, D)
 
 
+@torch.no_grad()
 def check(weights=DEFAULT_WEIGHTS):
     photo, prior, cameras = inputs()
-    estimated = PhotoModel(weights)(**photo)
-    motion = dict(
-        joints=torch.Tensor(prior),
-        xyz=estimated["xyz"].reshape(2, 12, 12, 3),
-        points=photo["points"].reshape(2, 12, 12, 3),
-        size=photo["size"].reshape(2, 12, 2),
-        tokens=photo["tokens"].reshape(2, 12, 13, 1280),
+    pose = torch.zeros(24, 17, 3)
+    pose[:, 5:] = photo["points"]
+    photo["tokens"] = CropEncoder.from_weights(weights)(
+        torch.zeros(24, 3, 128, 96), pose_grid(pose, photo["box"]), torch.zeros(24, 13, 3072)
     )
+    estimated = PhotoModel(weights)(**photo)
+    motion = {
+        "joints": torch.Tensor(prior),
+        "xyz": estimated["xyz"].reshape(2, 12, 12, 3),
+        "points": photo["points"].reshape(2, 12, 12, 3),
+        "size": photo["size"].reshape(2, 12, 2),
+        "tokens": photo["tokens"].reshape(2, 12, 13, 1280),
+    }
     calibration = Calibration(weights)
     if not all(torch.isfinite(v).all() for v in estimated.values()):
         raise ValueError("Non-finite photo prediction")
@@ -49,4 +56,4 @@ def check(weights=DEFAULT_WEIGHTS):
 if __name__ == "__main__":
     torch.set_num_threads(min(torch.get_num_threads(), 4))
     check()
-    print("Verified the photo ensembles, stereo model, calibration and nine evaluation folds.")
+    print("Verified the crop encoder, photo ensembles, stereo model, calibration and nine evaluation folds.")

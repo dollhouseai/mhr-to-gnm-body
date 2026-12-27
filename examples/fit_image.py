@@ -20,8 +20,10 @@ def main():
         "--trained", action="store_true", help="Use the shipped learned pose and depth weights"
     )
     parser.add_argument("--vitpose", type=Path, default=Path("assets/vitpose-plus-large"))
-    parser.add_argument("--backbone", type=Path, default=Path("assets/sam-3d-body/model.ckpt"))
-    parser.add_argument("--dinov3-source", type=Path, default=Path("assets/dinov3"))
+    parser.add_argument(
+        "--backbone", type=Path, help="Optional SAM 3D Body checkpoint to run the reference encoder"
+    )
+    parser.add_argument("--dinov3-source", type=Path, help="Local DINOv3 source for the reference encoder")
     parser.add_argument("--frame", type=int, default=0)
     parser.add_argument("--detector", type=Path, default=Path("assets/whole.onnx"))
     parser.add_argument("--static-npz", type=Path, default=Path("assets/gnm_body_v4_static.npz"))
@@ -29,6 +31,10 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path, default=Path("outputs/photo.npz"))
     args = parser.parse_args()
+    if args.dinov3_source is not None and args.backbone is None:
+        parser.error("--dinov3-source requires --backbone")
+    if args.backbone is not None and not args.trained:
+        parser.error("--backbone requires --trained")
     with Image.open(args.image) as im:
         rgb = np.array(im.convert("RGB"))
     mask = None

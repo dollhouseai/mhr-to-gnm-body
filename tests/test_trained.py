@@ -23,7 +23,7 @@ class WeightTests(unittest.TestCase):
         check()
         entries = (DEFAULT_WEIGHTS / "SHA256SUMS").read_text().splitlines()
         paths = {line.split()[1] for line in entries}
-        self.assertEqual(len(paths), 14)
+        self.assertEqual(len(paths), 15)
         self.assertEqual(
             paths,
             {p.relative_to(DEFAULT_WEIGHTS).as_posix() for p in DEFAULT_WEIGHTS.rglob("*.safetensors")},
