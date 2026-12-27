@@ -17,11 +17,17 @@ The [ankle example](ankles.py) computes the rotation of the foot relative to its
 
 The [two-camera example](triangulate.py) generates a moving 12-joint skeleton, two cameras, noisy detections and a noisy hip-relative pose. It reconstructs absolute 3D joint coordinates in metres. The printed error describes this synthetic example only.
 
+## Prepare the body model
+
+Follow the [CPU quickstart](../README.md#run-your-first-fit) once. [Google’s GNM Body 4.0 release](https://huggingface.co/google/gnm-v4/tree/main/v4_0) contains `gnm_body.npz`. The [converter](prepare_body.py) keeps the 88-joint deformation rig, including twist helpers, and looks up the identity components by region. Renaming the download alone leaves those fields missing.
+
+If you already have the original file, run `python -m examples.prepare_body /path/to/gnm_body.npz`. It writes `assets/gnm_body_v4_static.npz`. You can point the examples to a prepared file elsewhere with `--static-npz`.
+
 ## Replay three recorded detections
 
 ![Body and foot detections beside their fitted native GNM meshes](fits.png)
 
-Place your GNM Body V4 static archive at `assets/gnm_body_v4_static.npz` or supply its location explicitly.
+Run the three fits with the prepared rig. The same command works on CPU without detector weights.
 
 ```bash
 python -m examples.fit_samples --static-npz assets/gnm_body_v4_static.npz
@@ -30,6 +36,22 @@ python -m examples.fit_samples --static-npz assets/gnm_body_v4_static.npz
 [The script](fit_samples.py) writes one NPZ per pose under `outputs/samples/`. [The inputs](observations.json) are rounded detector outputs and estimated poses from COCO val2017 images [367818](https://cocodataset.org/#explore?id=367818), [97924](https://cocodataset.org/#explore?id=97924) and [345466](https://cocodataset.org/#explore?id=345466). They contain 12 ViTPose body points, six RTMW toe and heel points, a box derived from the body detections, and our estimated relative 3D joints and 14 starting rotations. No source photos, face observations, personal identity coefficients or model weights are in the example data.
 
 The preview uses the neutral body shape. The pixel residual is the mean distance from 12 projected joints to the same detections used by the fit. It measures agreement with those detections. A low residual can coexist with incorrect depth or a poor silhouette.
+
+### Export a mesh
+
+To inspect a pose in Blender, export one frame as a Wavefront OBJ. Run this Python block after the three sample fits. You can also use the output of the photo, stereo or MHR examples.
+
+```python
+from pathlib import Path
+import numpy as np
+
+source = Path("outputs/samples/367818.npz")
+with np.load(source) as mesh, source.with_suffix(".obj").open("w") as obj:
+    np.savetxt(obj, mesh["verts_posed"][0], fmt="v %.7f %.7f %.7f")
+    np.savetxt(obj, mesh["triangles"] + 1, fmt="f %d %d %d")
+```
+
+In Blender, choose **File → Import → Wavefront (.obj)** and select `outputs/samples/367818.obj`. The OBJ stores one posed surface. Keep the NPZ to retain the editable identity, rotations and translation.
 
 ## Fit an RGB photo
 
@@ -47,13 +69,19 @@ To refine an existing MHR transfer, add `--transfer outputs/gnm_body_output.npz 
 
 ### Trained photo fitting
 
-Add `--trained` to estimate pose, depth and identity from a person box. This option uses the bundled GNM crop encoder. It runs offline without a SAM checkpoint, DINOv3 source code or cached feature files. Keep the GNM Body V4 and RTMW assets above and supply a local [ViTPose++ Large](https://huggingface.co/usyd-community/vitpose-plus-large) Transformers directory including its processor, configuration and weights.
+Add `--trained` for the bundled GNM crop encoder. It runs offline after setup. In addition to the [prepared body](#prepare-the-body-model), it uses two local detectors.
+
+| Source | Place in this repository |
+| --- | --- |
+| [ViTPose++ Large](https://huggingface.co/usyd-community/vitpose-plus-large/tree/main) | Put `config.json`, `preprocessor_config.json` and `model.safetensors` in `assets/vitpose-plus-large/` |
+| [RTMW WholeBody, 384 × 288 ONNX archive](https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip) | Extract `end2end.onnx` as `assets/whole.onnx` |
+
+Try the [bundled skier](photos/README.md#han) without any foreground mask or head models.
 
 ```bash
 python -m pip install onnxruntime torchvision transformers
-python -m examples.fit_image photo.jpg --trained --box 90 75 130 330 \
-    --detector assets/whole.onnx --mask foreground.png \
-    --vitpose assets/vitpose-plus-large --output outputs/trained_photo.npz
+python -m examples.fit_image examples/photos/han.jpg --trained \
+    --box 281 45 219 347 --output outputs/skier.npz
 ```
 
 The encoder combines a small RGB crop with the predicted joints and features from layers 12, 18 and 24 of the same ViTPose++ pass. It learned from cached SAM features and optical motion capture during [training](../checkpoints/fitting/#training-sources-and-use). For comparison only, add `--backbone assets/sam-3d-body/model.ckpt --dinov3-source assets/dinov3` to use the original [SAM 3D Body DINOv3](https://huggingface.co/facebook/sam-3d-body-dinov3) backbone with trusted local [DINOv3 code](https://github.com/facebookresearch/dinov3). Neither path runs the SAM pose decoder. The RGB example was tested with Python 3.12, PyTorch 2.13, torchvision 0.28, Transformers 5.16.1 and ONNX Runtime 1.23.2.
@@ -66,8 +94,8 @@ from PIL import Image
 from src.fitting import WholeBody
 from src.fitting.trained import ImageEncoder, TrainedFitter
 
-rgb = np.array(Image.open("photo.jpg").convert("RGB"))
-box = [90, 75, 130, 330]
+rgb = np.array(Image.open("examples/photos/han.jpg").convert("RGB"))
+box = [281, 45, 219, 347]
 encoder = ImageEncoder("assets/vitpose-plus-large")
 detector = WholeBody("assets/whole.onnx")
 fitter = TrainedFitter("assets/gnm_body_v4_static.npz")
@@ -76,6 +104,12 @@ result = fitter.fit_photo(**measurements, whole=detector(rgb, box), mesh=True)
 ```
 
 `measurements` holds the 12 ViTPose joint detections `points`, a pooled 1024-element `feature` vector, 13 image `tokens` of width 1280, `size` and `box`. To measure expression directly from RGB, configure `head_assets` on the fitter and use `fitter.from_image(rgb, box, detector, encoder=encoder, mesh=True)`.
+
+### Single-photo pose and image alignment
+
+The trained photo fitter retries ambiguous knee assignments, severe knee or ankle reprojection errors, and nearly coincident ankles when WholeBody observations are available. It checks heel and toe evidence and tests both depth orders for overlapping shins. Hidden limbs and contact with objects can still be ambiguous.
+
+For overlays, add `--overlay` to the trained image command or use `TrainedFitter(overlay=True)`. This relaxes the learned depth prior to match image landmarks more closely. Keep the default for 3D use. In a 216-view check on REHAB24-6, the overlay setting increased hip-relative joint error from 68.56 to 77.31 mm.
 
 ### Use your own measurements
 
@@ -99,11 +133,18 @@ Omit the prior to compare 16 starting poses. Optional inputs include `xyz` with 
 
 ### Optional expression and gaze
 
-Use a compatible Google GNM prediction runtime with its TFLite backend. Place the official dense landmark and GMR directories at `assets/head/edge_xxs/` and `assets/head/vit_large/`, and the matching V4 head archive at `assets/head/gnm_head.npz`. Generate the head-to-body map locally once.
+Install [GNM Prediction](https://github.com/google/GNM/blob/main/gnm/prediction/README.md#installation) with its TFLite backend. We used Python 3.12 for this example. Download the following files and build the head-to-body map once.
+
+| Google model | Local destination |
+| --- | --- |
+| [GLR small](https://huggingface.co/google/glr-v4/tree/main/v4_0/tflite/glr_head_small) | `assets/head/edge_xxs/` with `metadata.json` and `model.tflite` |
+| [GMR](https://huggingface.co/google/gmr-v4/tree/main/v4_0/tflite/gmr_head) | `assets/head/vit_large/` with `metadata.json` and `model.tflite` |
+| [GNM Head 4.0](https://huggingface.co/google/gnm-v4/tree/main/v4_0) | `assets/head/gnm_head.npz` |
 
 ```bash
 python -c 'from src.fitting import build_head_map; build_head_map("assets/head", "assets/gnm_body_v4_static.npz")'
-python -m examples.fit_image photo.jpg --box 90 75 130 330 --head-assets assets/head
+python -m examples.fit_image examples/photos/waypoint.jpg --trained \
+    --box 188 4 220 629 --head-assets assets/head --output outputs/portrait.npz
 ```
 
 This path measures the head from RGB independently of MHR. When a face is too small, obscured or pointing away, the fit can retain a neutral expression. Check `valid` before consuming `expression`. Face and gaze fields are optional when head tracking is disabled.
@@ -129,12 +170,6 @@ python -m examples.fit_stereo track.npz --output outputs/track_fit.npz
 | `coefficients` | (169,) | Optional shared body prior |
 
 Use `GNMFitter.fit_stereo(..., heads=observations)` to supply native head measurements. `HeadTracker.track` accepts camera-first RGB and face landmarks and returns frame-first measurements ready for the fitter.
-
-### Single-photo pose and image alignment
-
-The trained photo fitter retries ambiguous knee assignments, severe knee or ankle reprojection errors, and nearly coincident ankles when WholeBody observations are available. It checks heel and toe evidence and tests both depth orders for overlapping shins. Hidden limbs and contact with objects can still be ambiguous.
-
-For overlays, add `--overlay` to the trained image command or use `TrainedFitter(overlay=True)`. This relaxes the learned depth prior to match image landmarks more closely. Keep the default for 3D use. In a 216-view check on REHAB24-6, the overlay setting increased hip-relative joint error from 68.56 to 77.31 mm.
 
 ### Trained stereo fitting
 
@@ -163,7 +198,7 @@ python -m examples.fit_stereo track.npz --paired --layout mads19 --output output
 
 This mode estimates the body directly from two calibrated RGB views, uses disagreement between the two keypoint detectors, and distributes shoe clearance over the hips, knees and ankles before refining the feet. It assumes metres, positive Y up and a floor at Y = 0. It accepts head and expression observations with the same interface. No SAM checkpoint is needed.
 
-In two MADS windows with each test participant excluded from calibration, the packaged model averaged 61.43 mm hip-relative and 63.70 mm world error over 720 frame pairs. The SAM V7 comparison averaged 62.52 and 65.13 mm. There were only five people, and the advantage varied by person. On nine additional REHAB24-6 recordings the default stereo model was more accurate. Use it for that setup.
+Use the default stereo model for REHAB24-6. See the [evaluation notes](#evaluation-notes) for the comparison with the paired option and SAM V7.
 
 ## Read the outputs
 
@@ -183,6 +218,21 @@ For stereo, convert first-camera vertices to world coordinates with `(vertices_c
 
 ## Evaluation notes
 
+### Trained models
+
+**Photos.** On the 224 COCO boxes outside the visual review group, the trained fitter reached 88.20% PCK at 5%. The [overlay option](#single-photo-pose-and-image-alignment) reached 89.88% but increased 3D error in a separate single-camera check. Use the default for 3D work.
+
+**Stereo.** We scored 12 joints on 720 synchronized frame pairs from two MADS windows, using the [calibration fold](../checkpoints/fitting/#choosing-a-checkpoint) that excluded each of the five test participants in turn. Running `--paired` without a fold uses all five people. SAM V7 refers to our retrained comparison model.
+
+| Mean joint error | GNM paired | SAM V7 | People with lower error for GNM |
+| --- | ---: | ---: | ---: |
+| World coordinates | 63.70 mm | 65.13 mm | 4 of 5 |
+| Relative to the hip midpoint | 61.43 mm | 62.52 mm | 2 of 5 |
+
+The 95% bootstrap intervals over people for the difference in mean error include zero in both cases. On 108 REHAB24-6 frames the default stereo model averaged 61.27 mm in world space and 59.92 mm hip-relative. The paired option averaged 62.03 mm and 61.36 mm respectively.
+
+### Geometric baseline
+
 These are development checks for the default geometric fitter with the RTMW detector and no transferred pose. The three illustrated replays above use additional 3D priors and are separate from these checks.
 
 | Input group | People or boxes | PCK at 5% |
@@ -195,6 +245,8 @@ These are development checks for the default geometric fitter with the RTMW dete
 The photo check used an existing 256-box COCO val2017 subset with one fixed person box per image. We sampled the review group with seed 20261227 and used it during development. It included foreground masks and optional face tracking. We then evaluated the other 224 boxes from RGB with no masks or head tracking. The detector ran inside each supplied box. PCK is the fraction of labelled joints within 5% of the longer box side, averaged per person over the 12 limb joints. Occluded but labelled joints count. Neither PCK nor the demo residual measures silhouette agreement or absolute depth.
 
 For a separate stereo check, we used cameras 17 and 18 on nine REHAB24-6 participants, one synchronized 12-frame window each. The fitter used whole-body landmarks, foreground masks and native head observations. Camera calibration came from correspondences outside the scored windows. Across 108 frames the mean Euclidean error on 12 joints was **58.5 mm** in world coordinates and **64.8 mm** after subtracting each pose's hip midpoint. No rotation or scale alignment was applied. This small sample includes one difficult table push-up. It does not establish a general ranking against other trackers.
+
+### Earlier encoder comparison
 
 We also compared the two trained RGB paths with the downstream GNM networks held fixed. The new encoder received additional optical supervision. Each stereo test excluded the subject from both the motion filter and the new encoder. The reported stereo results use those research folds, while the bundled encoder and default motion filter include all training subjects.
 
