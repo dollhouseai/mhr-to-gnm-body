@@ -9,6 +9,26 @@ All three released checkpoints were trained on **100% synthetic randomly sampled
 
 ---
 
+## First-party GNM fitting
+
+[The native fitter](src/fitting) fits a GNM Body V4 rig to an individual photo or a synchronized pair of 12-frame tracks. It can refine the transfer above or start directly from detected joints. It supports silhouette fitting, shin-relative ankle limits, stereo foot contact and optional GNM head and expression tracking.
+
+[![Three pairs of body detections and fitted GNM meshes](examples/fits.png)](examples/README.md)
+
+Try the two CPU demonstrations without model assets.
+
+```bash
+python -m pip install -r requirements.txt
+python -m examples.ankles
+python -m examples.triangulate
+```
+
+With a local GNM Body V4 archive, run `python -m examples.fit_samples` to replay the three poses above. [The examples guide](examples/README.md) covers RGB photos, MHR transfer refinement, calibrated stereo and the output coordinates.
+
+The fitter is an iterative solver. It does not require the private learned pose initializer or the MHR transfer checkpoints. The zero-shot transfer timings below apply only to the original networks. The optional RGB detector and GNM assets are supplied separately.
+
+---
+
 ## Architecture Overview
 
 Rather than entangling shape and pose inside a single regressor or compensating for rig mismatches with per-vertex canonical displacements (`delta_v_canon`), this system cleanly factorizes the transfer into two specialized neural networks bridged by a part-aware dense barycentric correspondence map:
@@ -232,12 +252,15 @@ mhr-to-gnm-body/
 ├── LICENSE
 ├── requirements.txt
 ├── .gitignore
+├── examples/                         # Recorded poses, RGB, stereo and model-free demos
+├── tests/                            # Geometry and optional native rig tests
 ├── checkpoints/
 │   ├── mhr_gnm_correspondence.npz   # Part-aware barycentric correspondence & MHR A-pose
 │   ├── mhr2gnm_identity.pt          # Pure IdentityNet checkpoint
 │   └── mhr2gnm_pose.pt              # SO(3)-equivariant PoseNet + 30-digit heads checkpoint
 └── src/
     ├── __init__.py                  # Package exports
+    ├── fitting/                      # Native body, surface, feet, head and camera solvers
     ├── gnm_body_torch.py            # Standalone differentiable PyTorch GNM Body V4 + SO(3) math
     ├── mhr_to_gnm_model.py          # Full 3-stage training + multi-view polish & QA pipeline
     ├── mhr_to_gnm_exact.py          # CLI alias for mhr_to_gnm_model.py
