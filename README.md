@@ -5,7 +5,7 @@
 
 Zero-shot neural retargeting from **Meta Momentum Human Rig (MHR)** `(shape_45, scale_74, pose_130)` to **native Google GNM Body V4** `(z_skel_61, id_body_100, id_hand_8, rotations_64x3, translation_3)` with **strictly decoupled identity and pose**, **full 30-phalanx hand & digit articulation**, and **zero canonical vertex offsets** (`delta_v_canon = 0`).
 
-All three released checkpoints were trained on **100% synthetic randomly sampled MHR/GNM bodies and poses**—requiring zero real human subject datasets—and run zero-shot inference in **~5 ms on a single GPU**.
+The original **v1.0.0 MHR transfer** uses synthetic MHR/GNM bodies and poses and runs in about 5 ms on a single GPU. The trained photo and stereo fitter below uses separate models and data.
 
 ---
 
@@ -15,17 +15,20 @@ All three released checkpoints were trained on **100% synthetic randomly sampled
 
 [![Three pairs of body detections and fitted GNM meshes](examples/fits.png)](examples/README.md)
 
-Try the two CPU demonstrations without model assets.
+The [trained fitting weights](checkpoints/fitting) are included in the repository. Add `--trained` to the [photo](examples/README.md#trained-photo-fitting) or [stereo](examples/README.md#trained-stereo-fitting) example to use them. The default geometric solver remains available.
+
+Check the weights and try the CPU demonstrations without downloading external assets.
 
 ```bash
 python -m pip install -r requirements.txt
+python -m examples.check_weights
 python -m examples.ankles
 python -m examples.triangulate
 ```
 
 With a local GNM Body V4 archive, run `python -m examples.fit_samples` to replay the three poses above. [The examples guide](examples/README.md) covers RGB photos, MHR transfer refinement, calibrated stereo and the output coordinates.
 
-The fitter is an iterative solver. It does not require the private learned pose initializer or the MHR transfer checkpoints. The zero-shot transfer timings below apply only to the original networks. The optional RGB detector and GNM assets are supplied separately.
+Both fitters use iterative refinement. The zero-shot transfer timings below apply only to the original networks. Supply the GNM rig, RGB detectors, optional head model and image encoders separately. The [training sources and use conditions](checkpoints/fitting#training-sources-and-use) cover the new weights, including the research-use conditions for stereo motion.
 
 ---
 
@@ -87,9 +90,9 @@ Bridging MHR (18,439 vertices, 127 joints) and Google GNM Body V4 (37,105 vertic
 
 ---
 
-## 3-Stage Training Methodology (100% Synthetic)
+## 3-Stage MHR Transfer Training (100% Synthetic)
 
-All models are trained purely from synthetic samples drawn from MHR's parametric shape, scale, and pose spaces—no real human captures, scans, or images are required.
+The MHR transfer models train on synthetic samples drawn from MHR's parametric shape, scale, and pose spaces—no real human captures, scans, or images are required.
 
 ### Stage 1: Part-Aware NRICP Dense Barycentric Correspondence (`build-correspondence`)
 - Optimizes a single static neutral pose `mhr_apose_130` aligning the MHR neutral template (`shape=0, scale=0`) to GNM Body V4's canonical A-pose bind pose.
@@ -128,7 +131,9 @@ Evaluated purely **zero-shot** (no test-time optimization, `delta_v_canon = 0`):
 
 ## Pretrained Checkpoints
 
-All three checkpoints are included directly in [`checkpoints/`](checkpoints/) and also attached to GitHub Release **[`v1.0.0`](https://github.com/EdenCoder/mhr-to-gnm-body/releases/tag/v1.0.0)**:
+For direct photo and stereo fitting, use the [14 SafeTensors files and checksums](checkpoints/fitting/) from this checkout.
+
+The three original MHR transfer checkpoints are included directly in [`checkpoints/`](checkpoints/) and also attached to GitHub Release **[`v1.0.0`](https://github.com/EdenCoder/mhr-to-gnm-body/releases/tag/v1.0.0)**:
 
 | File | Size | Description |
 | :--- | ---: | :--- |
@@ -146,7 +151,7 @@ curl -L "$BASE/mhr2gnm_identity.pt"        -o checkpoints/mhr2gnm_identity.pt
 curl -L "$BASE/mhr2gnm_pose.pt"            -o checkpoints/mhr2gnm_pose.pt
 ```
 
-> **Note on Base Parametric Assets:** This repository distributes only our neural transfer code and transfer model weights. To run training or inference, obtain the underlying parametric body models separately under their respective licenses and place them in `./assets/` (or pass `--mhr-pt` and `--static-npz`):
+> **Note on Base Parametric Assets:** To run MHR transfer training or inference, obtain the underlying parametric body models separately under their respective licenses and place them in `./assets/` (or pass `--mhr-pt` and `--static-npz`):
 > - `./assets/mhr_model.pt` — Meta MHR TorchScript model
 > - `./assets/gnm_body_v4_static.npz` — Google GNM Body V4 static rig parameters
 
@@ -255,6 +260,7 @@ mhr-to-gnm-body/
 ├── examples/                         # Recorded poses, RGB, stereo and model-free demos
 ├── tests/                            # Geometry and optional native rig tests
 ├── checkpoints/
+│   ├── fitting/                     # Trained photo and stereo models, checksums and notices
 │   ├── mhr_gnm_correspondence.npz   # Part-aware barycentric correspondence & MHR A-pose
 │   ├── mhr2gnm_identity.pt          # Pure IdentityNet checkpoint
 │   └── mhr2gnm_pose.pt              # SO(3)-equivariant PoseNet + 30-digit heads checkpoint
@@ -271,4 +277,4 @@ mhr-to-gnm-body/
 
 ## License
 
-This repository's code and trained neural transfer checkpoints are released under the [MIT License](LICENSE). Third-party body models (Meta MHR, Google GNM Body V4) remain subject to their respective licenses.
+The [MIT License](LICENSE) covers this repository’s code and original v1.0.0 MHR transfer checkpoints. See the separate [fitting weights and training data notices](checkpoints/fitting#training-sources-and-use) for the trained photo and stereo bundle. Third-party models remain subject to their respective licenses.

@@ -14,7 +14,14 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("--box", nargs=4, type=float, required=True, metavar=("X", "Y", "W", "H"))
     parser.add_argument("--mask", type=Path, help="Full-resolution 8-bit foreground mask")
-    parser.add_argument("--transfer", type=Path, help="Archive created by src.zeroshot_infer")
+    initializer = parser.add_mutually_exclusive_group()
+    initializer.add_argument("--transfer", type=Path, help="Archive created by src.zeroshot_infer")
+    initializer.add_argument(
+        "--trained", action="store_true", help="Use the shipped learned pose and depth weights"
+    )
+    parser.add_argument("--vitpose", type=Path, default=Path("assets/vitpose-plus-large"))
+    parser.add_argument("--backbone", type=Path, default=Path("assets/sam-3d-body/model.ckpt"))
+    parser.add_argument("--dinov3-source", type=Path, default=Path("assets/dinov3"))
     parser.add_argument("--frame", type=int, default=0)
     parser.add_argument("--detector", type=Path, default=Path("assets/whole.onnx"))
     parser.add_argument("--static-npz", type=Path, default=Path("assets/gnm_body_v4_static.npz"))
@@ -23,7 +30,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("outputs/photo.npz"))
     args = parser.parse_args()
     with Image.open(args.image) as im:
-        rgb = np.asarray(im.convert("RGB"))
+        rgb = np.array(im.convert("RGB"))
     mask = None
     if args.mask:
         with Image.open(args.mask) as im:
@@ -32,7 +39,15 @@ def main():
     if args.transfer:
         with np.load(args.transfer) as f:
             prior = transfer_prior(f, args.frame)
-    model = GNMFitter(args.static_npz, device=args.device, head_assets=args.head_assets)
+    if args.trained:
+        from src.fitting.trained import ImageEncoder, TrainedFitter
+
+        model = TrainedFitter(args.static_npz, device=args.device, head_assets=args.head_assets)
+        prior["encoder"] = ImageEncoder(
+            args.vitpose, args.backbone, dinov3_source=args.dinov3_source, device=args.device
+        )
+    else:
+        model = GNMFitter(args.static_npz, device=args.device, head_assets=args.head_assets)
     result = model.from_image(rgb, args.box, WholeBody(args.detector), mask=mask, mesh=True, **prior)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(args.output, **result, triangles=model.rig.g.triangles)

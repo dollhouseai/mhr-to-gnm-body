@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from .body import GNM_JOINTS, Rig, exp, fit, fit_unposed, log, native_mesh
-from .feet import articulate, bounded, photo_feet
+from .feet import MIN_FOOT_PEAK, articulate, bounded, photo_feet
 from .head import HeadTracker, fit_head, head_tensors, stack
 from .observations import body_points, intrinsics, split_whole
 from .stereo import Chain, start, stereo_inputs
@@ -116,7 +116,7 @@ class GNMFitter:
                 record = polish(d, record, self.rig, *self._surface, independent=not stereo)
         if stereo:
             record = articulate(d, record, self.rig)
-        elif d["sdf"].count_nonzero() or d["whole"][:, :, 12:18, 2].max() > 1.35:
+        elif d["sdf"].count_nonzero() or d["whole"][:, :, 12:18, 2].max() > MIN_FOOT_PEAK:
             record = photo_feet(d, record, self.rig)
         if heads is not None:
             if self.head_assets is None:
@@ -177,11 +177,14 @@ class GNMFitter:
         angles = None if rotations is None else checked("rotations", rotations, (64, 3))[None]
         z = np.zeros(169, "f") if coefficients is None else checked("coefficients", coefficients, (169,))
         target = None if xyz is None else checked("xyz", xyz, (12, 3))[None]
+        first = self._initialize(points[None], size[None], box[None], angles, z, target)
+        return self._finish_photo(first, points, size, whole, mask, head, mesh)
+
+    def _finish_photo(self, first, points, size, whole, mask, head, mesh):
         if whole is None and head is not None:
             raise ValueError("Head observations need WholeBody face landmarks")
         whole = np.zeros((133, 3), "f") if whole is None else checked("whole", whole, (133, 3))
         body, face = split_whole(whole[None, None])
-        first = self._initialize(points[None], size[None], box[None], angles, z, target)
         joints = (first.pop("camera_joints") + first.pop("cam_t")[:, None]) * self.rig.cv
         first.update(joints=joints, center=joints[:, 6:8].mean(1))
         d = dict(
@@ -200,6 +203,11 @@ class GNMFitter:
         """Detect RTMW landmarks and optionally measure the GNM head directly on RGB."""
         whole = detector(rgb, box)
         size = rgb.shape[1::-1]
+        head = self._measure_head(rgb, whole)
+        return self.fit_photo(body_points(whole), size, box, whole=whole, mask=mask, head=head, **kwargs)
+
+    def _measure_head(self, rgb, whole):
+        size = rgb.shape[1::-1]
         head = None
         if self.head_assets is not None:
             if self._tracker is None:
@@ -208,7 +216,7 @@ class GNMFitter:
             if head is None:
                 # Missing views have zero confidence and still export a neutral expression.
                 head = {key: value[0, 0] for key, value in stack([None], views=1).items()}
-        return self.fit_photo(body_points(whole), size, box, whole=whole, mask=mask, head=head, **kwargs)
+        return head
 
     @torch.enable_grad()
     def fit_stereo(

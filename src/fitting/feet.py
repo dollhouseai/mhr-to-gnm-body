@@ -20,6 +20,7 @@ from .surface import (
 )
 
 TOE = [63, 59]
+MIN_FOOT_PEAK = 1.35
 
 
 LOWER = [60, 56, 61, 57]
@@ -205,7 +206,7 @@ def articulate(d, out, rig, grounded=True, steps=98):
     cal = [d[k] for k in ("R", "T", "K", "D")]
     obs = d["whole"][:, :, 12:18]
     xy, trusted, fast, speed3d = motion_targets(d, out["joints"])
-    score = ((obs[..., 2] - 1.35) / 3.65).clamp(0.0, 1.0).square()
+    score = ((obs[..., 2] - MIN_FOOT_PEAK) / 3.65).clamp(0.0, 1.0).square()
     sdf = d["sdf"]
     edge = d["edge"]
     contact = prob[:, :, [0, 0, 0, 0, 1, 1]]
@@ -326,7 +327,7 @@ def photo_feet(d, out, rig, steps=72):
     weights = g.rig_weights[:, ids].mT.contiguous()
     axis = F.normalize(bind[:, LOWER] - bind[:, [61, 57, 62, 58]], dim=-1)
     obs = d["whole"][:, :, 12:18]
-    confidence = ((obs[..., 2] - 1.35) / 3.65).clamp(0, 1).square()
+    confidence = ((obs[..., 2] - MIN_FOOT_PEAK) / 3.65).clamp(0, 1).square()
     indices = torch.as_tensor(LOWER + FOOT + TOE, device=z.device)
     cal = [d[k] for k in ("R", "T", "K", "D")]
     twist = z.new_zeros((n, 4), requires_grad=True)
