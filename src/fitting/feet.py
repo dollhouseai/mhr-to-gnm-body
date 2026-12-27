@@ -166,7 +166,7 @@ def foot_landmark_loss(uv, obs, score):
     return absolute + 0.55 * (pseudo(rel, 4) * score.reshape(n, c, 2, 3)[:, :, :, :2]).mean()
 
 
-def articulate(d, out, rig, grounded=True, steps=98):
+def articulate(d, out, rig, grounded=True, steps=98, *, paired=False):
     g = rig.g
     cam, r0 = world_axes(d, out, rig)
     prob = out["contact"]
@@ -264,7 +264,7 @@ def articulate(d, out, rig, grounded=True, steps=98):
         cover = (pseudo(gap, 4) * close).sum() / close.sum().clamp_min(1)
         sole = surf[:, :, 3:9]
         h = 100 * sole[..., 1]
-        floor = (contact * (h - 0.75).square()).mean() + 3.1 * F.relu(-h).square().mean()
+        floor = (contact * (h - (0.34 if paired else 0.75)).square()).mean() + 3.1 * F.relu(-h).square().mean()
         slide = (pair * diff(100 * sole).square().sum(-1)).mean()
         dev = 100 * (q[:, GNM_JOINTS[8:]] - out["joints"][:, 8:])
         repro = projection(q[:, GNM_JOINTS[8:]], *cal)
@@ -295,7 +295,7 @@ def articulate(d, out, rig, grounded=True, steps=98):
                 + 4 * legloss
                 + 6.6 * floor
                 + 1.2 * slide
-                + 0.74 * prior
+                + (1.55 if paired else 0.74) * prior
                 + 0.26 * diff(dev, 2).square().mean()
             )
         loss = loss + hinge + 1.8 * twist.square().mean() + 14 * diff(twist).square().mean()

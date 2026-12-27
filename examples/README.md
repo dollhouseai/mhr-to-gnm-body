@@ -130,6 +130,12 @@ python -m examples.fit_stereo track.npz --output outputs/track_fit.npz
 
 Use `GNMFitter.fit_stereo(..., heads=observations)` to supply native head measurements. `HeadTracker.track` accepts camera-first RGB and face landmarks and returns frame-first measurements ready for the fitter.
 
+### Single-photo pose and image alignment
+
+The trained photo fitter retries ambiguous knee assignments, severe knee or ankle reprojection errors, and nearly coincident ankles when WholeBody observations are available. It checks heel and toe evidence and tests both depth orders for overlapping shins. Hidden limbs and contact with objects can still be ambiguous.
+
+For overlays, add `--overlay` to the trained image command or use `TrainedFitter(overlay=True)`. This relaxes the learned depth prior to match image landmarks more closely. Keep the default for 3D use. In a 216-view check on REHAB24-6, the overlay setting increased hip-relative joint error from 68.56 to 77.31 mm.
+
 ### Trained stereo fitting
 
 ```bash
@@ -146,6 +152,18 @@ result = fitter.from_stereo(rgb, boxes, R, T, K, D, masks=masks,
 For cached input, omit `rgb`. Supply `whole`, `size` and `points` from the table in addition to the boxes, masks and camera arrays. Add `feature` with shape `(12, 2, 1024)` and `tokens` with shape `(12, 2, 13, 1280)` from the photo encoder. The Python API also accepts precomputed `heads` via `fit_stereo`.
 
 The layout selects the learned marker convention. Use `mads15` for the MADS martial arts setup or `mads19` for dance and sports. Both return the same 12 anatomical joints. For REHAB24-6, `TrainedFitter(exclude=participant)` selects a [motion filter fold](../checkpoints/fitting/#choosing-a-checkpoint). A cross-person evaluation also needs image features from an encoder that excluded that participant. The bundled encoder uses all nine training participants.
+
+### Paired RGB calibration
+
+For MADS-style captures, use the same stereo inputs with `--paired` or construct `TrainedFitter(paired=True)`. The flag selects trained fitting automatically.
+
+```bash
+python -m examples.fit_stereo track.npz --paired --layout mads19 --output outputs/paired.npz
+```
+
+This mode estimates the body directly from two calibrated RGB views, uses disagreement between the two keypoint detectors, and distributes shoe clearance over the hips, knees and ankles before refining the feet. It assumes metres, positive Y up and a floor at Y = 0. It accepts head and expression observations with the same interface. No SAM checkpoint is needed.
+
+In two MADS windows with each test participant excluded from calibration, the packaged model averaged 61.43 mm hip-relative and 63.70 mm world error over 720 frame pairs. The SAM V7 comparison averaged 62.52 and 65.13 mm. There were only five people, and the advantage varied by person. On nine additional REHAB24-6 recordings the default stereo model was more accurate. Use it for that setup.
 
 ## Read the outputs
 

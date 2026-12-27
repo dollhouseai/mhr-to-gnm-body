@@ -1,10 +1,10 @@
 """Check the shipped weights on synthetic observations, without external model assets."""
 
 import torch
-
 from examples.triangulate import measurements
 from src.fitting.trained import DEFAULT_WEIGHTS, CropEncoder, MotionModel, PhotoModel
 from src.fitting.trained.calibration import Calibration
+from src.fitting.trained.paired import PairedCalibration
 from src.fitting.trained.vision import pose_grid
 
 
@@ -40,6 +40,8 @@ def check(weights=DEFAULT_WEIGHTS):
         "tokens": photo["tokens"].reshape(2, 12, 13, 1280),
     }
     calibration = Calibration(weights)
+    for participant in (None, *range(100, 105)):
+        PairedCalibration(weights, participant)
     if not all(torch.isfinite(v).all() for v in estimated.values()):
         raise ValueError("Non-finite photo prediction")
     for exclude in (None, *range(1, 10)):
@@ -56,4 +58,4 @@ def check(weights=DEFAULT_WEIGHTS):
 if __name__ == "__main__":
     torch.set_num_threads(min(torch.get_num_threads(), 4))
     check()
-    print("Verified the crop encoder, photo ensembles, stereo model, calibration and nine evaluation folds.")
+    print("Verified the crop encoder, photo ensembles, stereo model, calibration and all evaluation folds.")

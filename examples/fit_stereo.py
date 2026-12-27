@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-
 from src.fitting import GNMFitter
 
 
@@ -15,11 +14,16 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path, default=Path("outputs/stereo.npz"))
     parser.add_argument("--trained", action="store_true", help="Use the trained image and motion models")
+    parser.add_argument(
+        "--paired", action="store_true", help="Use paired RGB calibration and floor-aware leg fitting"
+    )
     parser.add_argument("--layout", choices=("mads15", "mads19"), default="mads19")
     parser.add_argument("--vitpose", type=Path, default=Path("assets/vitpose-plus-large"))
     parser.add_argument("--detector", type=Path, default=Path("assets/whole.onnx"))
     parser.add_argument("--head-assets", type=Path, help="Enable expression tracking on a trained RGB clip")
     args = parser.parse_args()
+    if args.paired:
+        args.trained = True
 
     with np.load(args.clip) as f:
         cameras = {k: f[k] for k in ("R", "T", "K", "D")}
@@ -35,7 +39,9 @@ def main():
             if missing:
                 parser.error("Missing trained inputs " + ", ".join(missing))
             inputs.update({k: f[k] for k in keys}, layout=args.layout)
-            model = TrainedFitter(args.static_npz, device=args.device, head_assets=args.head_assets)
+            model = TrainedFitter(
+                args.static_npz, device=args.device, head_assets=args.head_assets, paired=args.paired
+            )
         else:
             inputs.update(whole=f["whole"], size=f["size"])
             inputs.update({k: f[k] for k in ("masks", "points", "rotations", "coefficients") if k in f})

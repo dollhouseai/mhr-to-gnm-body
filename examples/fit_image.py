@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-
 from src.fitting import GNMFitter, WholeBody, transfer_prior
 
 
@@ -30,7 +29,16 @@ def main():
     parser.add_argument("--head-assets", type=Path)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path, default=Path("outputs/photo.npz"))
+    parser.add_argument(
+        "--overlay",
+        action="store_true",
+        help="Favor image alignment over monocular depth in a trained photo fit",
+    )
     args = parser.parse_args()
+    if args.overlay:
+        if args.transfer:
+            parser.error("--overlay cannot be combined with --transfer")
+        args.trained = True
     if args.dinov3_source is not None and args.backbone is None:
         parser.error("--dinov3-source requires --backbone")
     if args.backbone is not None and not args.trained:
@@ -48,7 +56,9 @@ def main():
     if args.trained:
         from src.fitting.trained import ImageEncoder, TrainedFitter
 
-        model = TrainedFitter(args.static_npz, device=args.device, head_assets=args.head_assets)
+        model = TrainedFitter(
+            args.static_npz, device=args.device, head_assets=args.head_assets, overlay=args.overlay
+        )
         prior["encoder"] = ImageEncoder(
             args.vitpose, args.backbone, dinov3_source=args.dinov3_source, device=args.device
         )

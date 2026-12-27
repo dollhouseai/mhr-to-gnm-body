@@ -131,7 +131,7 @@ Evaluated purely **zero-shot** (no test-time optimization, `delta_v_canon = 0`):
 
 ## Pretrained Checkpoints
 
-For direct photo and stereo fitting, use the [15 SafeTensors files and checksums](checkpoints/fitting/) from this checkout.
+For direct photo and stereo fitting, use the [16 SafeTensors files and checksums](checkpoints/fitting/) from this checkout.
 
 The three original MHR transfer checkpoints are included directly in [`checkpoints/`](checkpoints/) and also attached to GitHub Release **[`v1.0.0`](https://github.com/EdenCoder/mhr-to-gnm-body/releases/tag/v1.0.0)**:
 
